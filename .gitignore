@@ -1,0 +1,5 @@
+.DS_Store
+Thumbs.db
+
+# Local-only source material and notes; never published
+_source/
