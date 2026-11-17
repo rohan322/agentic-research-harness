@@ -3,3 +3,7 @@ Thumbs.db
 
 # Local-only source material and notes; never published
 _source/
+
+# Local agent instructions; they point at the local-only ledger
+AGENTS.md
+CLAUDE.md
