@@ -1,54 +1,46 @@
-# Grading and results in detail
+# How I evaluate and grade the system
 
 [← Back to the overview](../README.md)
 
-A right call can rest on the wrong reason, and a wrong call can rest on useful research. So every run gets graded twice: once by the market, and once by a judge that checks the reasoning.
+I save the brief and every forecast before the company reports. Afterward I can ask two different questions. Did the researcher identify what mattered to the business? Did the forecaster use that research to call the stock's performance against its sector?
 
-## How the judge works
+## 1. Did the brief identify the important issues?
 
-After each release, a judge model (GPT-6 Luna) reads the company's SEC press release and the news coverage that followed. It names the drivers that actually moved the stock, then scores the research paper and every model's forecast against them.
+In a November 8 review of 45 events, the judge read the earnings releases and subsequent coverage and identified 218 business drivers in hindsight. The judge checked where those drivers appeared in the pre-release briefs.
 
-The judge sees the outcome, so it grades in hindsight. That's deliberate. The question it answers isn't "could you have known?" but "did the research find what mattered, and did the forecast use it?"
+| How the brief treated the driver | Count |
+| --- | ---: |
+| Flagged it as decisive | 167 |
+| Mentioned it elsewhere | 44 |
+| Missed it | 7 |
 
-## What it found
+The briefs covered **211 of 218** drivers. That measures coverage. A researcher can correctly flag margins as the issue to watch and still overestimate the margin the company will report.
 
-In the November 8 review of 45 scored events, the papers had already covered 211 of the 218 drivers the judge identified afterward.
+## 2. Did the stock beat its sector?
 
-- **167** had been flagged as decisive before the release.
-- **44** more were mentioned in the paper.
-- **7** were missed.
+For this grade, a stock that falls 2% while its sector falls 5% counts as beating its sector. Through November 25, the published forecast got **56 of 118** calls right. Always predicting the stock would beat its sector got **67** right. Always predicting it would lag got **51** right.
 
-**The research is finding what matters. Turning those findings into good portfolio decisions is the gap.** On some events a forecast named four of five drivers correctly and still made the wrong buy or sell call. It knew what mattered, but didn't weigh it the way the market did.
+The earlier November 15 snapshot below covers each model's available scored calls. The published series above follows whichever model was the publisher on the day. [How I chose the publisher](models.md)
 
-That's the step a good portfolio manager takes from experience: what's already priced in, who holds the stock, and which result would change their view.
-
-## Results against the sector
-
-Each call is graded on whether the stock beat its own sector ETF over the next session, so a selloff across chips or a rally in retail doesn't count for or against the read on the company. This is the November 15, 2026 snapshot.
-
-| | Right against the sector |
-| --- | --- |
-| GLM 5.3 Flash (publishes the call) | 47 of 88 (53%) |
+| Model (Nov 15 snapshot) | Right against sector |
+| --- | ---: |
+| GLM 5.3 Flash | 47 of 88 (53%) |
 | Claude Haiku 5.5 | 43 of 83 (52%) |
 | Gemini 3.8 Flash | 44 of 92 (48%) |
 | Always "beats its sector" | 54 of 92 (59%) |
 
-How to read it:
+## 3. What changed when the model could see the release?
 
-- **Each row covers that model's available scored calls,** so the denominators differ.
-- **The last row is the baseline.** Most stocks in this window beat their sector after reporting, so simply saying "beats" every time sets the bar. No model's buy and sell calls clear it yet; all of them are on paper, so a sell is hypothetical.
-- **The published call has moved between models.** GLM published first, Gemini from mid-October, and GLM again since November 10. The [model page](models.md) explains why.
+On November 28 I replayed 21 past events with a different question: **would the stock price rise or fall?** Sector performance played no part in this score. GLM got 11 of the 21 right using its original pre-release information. I gave it the same briefs plus the actual earnings releases. It then got **7 of 21** right, predicting rises for 17 stocks when only nine rose.
 
-## What I'm working on now
+DocuSign showed what a stock-direction grade leaves out. On December 3, Haiku expected an earnings beat and put next quarter's revenue guidance near $910 million. Management guided to $910-912 million. Analyst consensus was already $910 million. Haiku also expected the annual recurring revenue growth outlook to hold steady. Management raised it. The model called the stock down, and it rose 14.5%. One "wrong" grade covered a guidance figure it read correctly, an outlook raise it missed, and a stock call that said little about either.
 
-All of it targets the step from findings to reaction.
+## 4. How I'll grade the next revenue forecast
 
-- **Weigh the reaction.** The forecasting prompt now works through expectations, positioning, and how holders might respond to good, bad or mixed results.
-- **Make conviction concrete.** Each model splits a hypothetical $100 between the stock and its sector ETF, which is a decision I can score more sharply than a probability that hovered near 50%.
-- **Broaden the questions.** Recent analyst actions now feed the research. Cisco points to the next question: the important numbers a company doesn't guide.
+Before each release, I'll save the agent's quarterly revenue estimate, analyst consensus, and an estimate that adjusts consensus for the company's usual surprise. Where management has provided comparable guidance, I'll include that as a benchmark too.
 
-Deeper write-ups are coming on context delivery, search and answering, making a contract model-agnostic, structured output across providers, bias testing, and the scoreboard method.
+**Reported revenue is the answer key.** Once the company reports, I can measure how far each forecast was from the same actual figure. Across events, the question is whether the agent's adjustments bring it closer than those benchmarks. Operating metrics come next.
 
-**Next: [Lessons in detail →](lessons.md)**
+Next: [The conviction test](why-llms-hedge.md) · [Lessons in detail →](lessons.md)
 
-[← Back to the overview](../README.md) · [The story so far](how-it-got-here.md) · [How I picked the models](models.md)
+[← Overview](../README.md) · [Story](how-it-got-here.md) · [Retrieval](retrieval-and-parsing.md) · [Models](models.md) · [3-harness workflow](multi-harness-workflow.md)

@@ -2,50 +2,31 @@
 
 [← Back to the overview](../README.md)
 
-Every model here has one job, and keeps it only while the tests say it should. Cost comes first: at about $0.25 an event, the heavy lifting has to run on something cheap. After that, a model has to follow the reply format, finish every time, and actually use the research.
+The researcher can take several turns per company, so its price per turn matters. I budget roughly $0.25 per event for model and search usage. I tested candidate models on saved inputs to see which ones could complete the work within that budget.
 
-## Who does what
+## The lineup (November snapshot)
 
 | Model | Job |
 | --- | --- |
-| **GLM 5.3 Flash** (open weights) | Researches, writes the paper, makes the published call |
-| **Gemini 3.8 Flash** | Second opinion on the panel; takes over if GLM fails |
-| **Claude Haiku 5.5** | Third opinion on the panel |
-| **GPT-6 Luna** | Reads the press releases up front, checks the searches, judges the calls afterward |
-| **DeepSeek V4** | Backup for pulling figures out of documents |
+| **GLM 5.3 Flash** (open weights) | Investigates, writes the cited brief, makes the published call |
+| **Gemini 3.8 Flash** | Panel forecaster; automatic fallback if GLM fails |
+| **Claude Haiku 5.5** | Panel forecaster |
+| **GPT-6 Luna** | Parses releases up front, checks search coverage, judges runs afterward |
+| **DeepSeek V4** | Backup figure extractor (quote-verified in code) |
 
-Jev, Ling Flash Fin and Qwen3 30B had jobs earlier on. Jev's exit is below.
+*(Jev, Ling Flash Fin, and Qwen3 30B held earlier roles - see [how it got here](how-it-got-here.md).)*
 
-## Four decisions
+## Four selection calls
 
-### 1. A cheaper researcher
+1. **A cheaper researcher.** Gemini had inferred a rule I'd never written down. GLM kept putting its current research question in the field for its next question. I clarified the instructions and field names, then replayed the same eight turns. GLM went from zero accepted turns to eight at about $0.022 per turn against Gemini's $0.09. I accepted the extra latency for that saving.
+2. **Steady isn't the same as sound.** In October repeat tests, Gemini completed **18 of 18** forecast attempts vs. GLM's **16 of 18**, winning the publishing seat. Auditing its rationales reversed that call: Gemini stayed consistent by repeating headline claims and dropping caveats. Publishing went back to GLM with Gemini as fallback.
+3. **Was Jev using the brief?** I wanted an independent reading of the research from each panel member. Jev had called six of nine live events correctly. When I tested it on one saved brief, removing the research barely moved its forecast; removing the market data as well moved it sharply toward neutral. It was reading the price trend, not the research. A good record built on the wrong input won't last, so I gave the seat to Haiku.
+4. **Stepping reasoning effort down.** Max reasoning burned output caps on chain-of-thought. Dropping one notch cut GLM brief writing from **2.5 minutes to ~11 seconds** (at 1/5th the cost) with identical findings, and turned Haiku from 0-for-3 timeouts into 3-for-3 passes under a cent.
 
-Gemini was the original researcher. GLM, an open-weight model, costs a fraction as much, but earlier attempts with it kept failing. Before writing it off, I had the failures traced.
+## Providers matter as much as models
 
-Almost none were GLM's fault. Our reply format had confusing field names and rules nobody had written down, and Gemini had quietly worked around them. Once we fixed the format, GLM went from **0 of 8 to 8 of 8** accepted research turns, at about **$0.02 a turn against Gemini's $0.09**.
+Serving the same open-weight model across hosts produced different numeric precisions, uneven JSON-schema enforcement, and errors hidden inside HTTP 200 responses. Every model runs against a pinned provider shortlist, smoke-tested on tiny canary packets first ([full numbers and tables in lessons](lessons.md)).
 
-### 2. Who publishes the call
+Next: [How I evaluate and grade the system →](grading-and-results.md)
 
-The published call has to arrive every time, so I repeat calls on the same papers. In October Gemini finished **18 of 18** and GLM **16 of 18**, so Gemini published.
-
-Reading Gemini's reasons showed the catch: it was steady because it kept repeating the same premises and dropping the paper's caveats. Steady isn't the same as sound. In November I moved publishing back to GLM with a new portfolio-manager-style prompt, and Gemini became the backup.
-
-### 3. Who sits on the panel
-
-I check what each model is really listening to by taking inputs away. Jev barely changed when I removed all the research, and moved a lot when I removed the market data too. It was mostly reading the stock's recent price.
-
-It was 6 of 9 at the time, and I dropped it anyway: a good record built on the wrong input won't last. Claude Haiku 5.5 took its seat.
-
-### 4. How hard each model thinks
-
-Higher reasoning settings aren't automatically better. Some GLM papers burned their whole output budget without finishing. One step below maximum, the same paper took about **11 seconds instead of 2.5 minutes**, at about a fifth of the cost, with the same key content.
-
-Haiku showed the same pattern. At maximum it ran out of room on every test; one step down, it finished every time for under a cent.
-
-## Providers matter too
-
-Open weights don't make things easier. The same open model can behave differently depending on which provider serves it: some enforce the response format strictly and some don't, errors can hide inside successful replies, and speed varies. I pin a short list of providers for each model and test any format change on a tiny input first.
-
-The tests behind these decisions, with the full numbers, are in [lessons in detail](lessons.md).
-
-**Next: [Grading and results in detail →](grading-and-results.md)**
+[← Overview](../README.md) · [Story](how-it-got-here.md) · [Retrieval](retrieval-and-parsing.md) · [The conviction test](why-llms-hedge.md) · [3-harness workflow](multi-harness-workflow.md) · [Lessons](lessons.md)

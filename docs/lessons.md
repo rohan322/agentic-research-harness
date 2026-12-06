@@ -2,96 +2,85 @@
 
 [← Back to the overview](../README.md)
 
-The short list is on the [overview](../README.md#what-i-learned). This page has the tests and numbers behind the lessons I'd reuse on any agent project.
+The concrete bugs, controlled replays, and numbers behind the eight habits I'd carry into any agent build.
 
-## 1. A prompt written for one model is a sample of one
+## 1. A prompt tuned to one model is a sample of one
 
-Gemini 3.8 Flash was the original researcher, at $0.75 per million input tokens and $3.75 per million output. GLM 5.3 Flash, an open-weight model, costs $0.15 and $0.50. Two earlier GLM attempts had "kept failing", so I had every failure traced before writing it off.
+GLM 5.3 Flash ($0.15 / $0.50 per 1M tokens) failed validation repeatedly where Gemini 3.8 Flash ($0.75 / $3.75) succeeded. Tracing every rejected turn showed contract bugs Gemini had quietly guessed around:
 
-Almost none were about the model. They came from our own reply contract, which Gemini had quietly tolerated by guessing what we meant:
+- **Duplicate-sounding field names** - GLM put the question it just answered into the *next-question* slot in **19 of 23** replies.
+- **Unwritten plan rule** - the next question also had to be copied into the research plan without the prompt saying so.
+- **Regex trap** - grammar decoders read `\S` ("non-blank") as a single-character match, returning `"Q"`.
 
-- **Confusing field names.** The fields for the *next* question were named exactly like the fields for the *current* one. GLM put the question it was answering into the next-question field in 19 of 23 replies. Gemini never did.
-- **An unwritten rule.** The next question also had to be copied into the reply's research plan, but nothing said so. Gemini always did it anyway; GLM read the plan as "changes only".
-- **A schema that meant something else.** A pattern meant "contains a non-blank character" was read by GLM's decoder as "exactly one character", so answers came back as the single letter "Q".
+Fixing those three took GLM from **0 of 8 to 8 of 8** accepted turns on saved inputs, cutting turn cost from **$0.09 to $0.022** (136 s vs. 54 s).
 
-Renaming and reordering the fields, writing the rules down and fixing the pattern took GLM from **0 of 8 to 8 of 8** accepted turns on the same saved research turns, at about **$0.022 a turn against Gemini's $0.09**. GLM was slower, about 136 seconds a turn against 54, and I took that trade.
+**The habit:** replay saved production turns through a second model and inspect rejected fields before blaming the model.
 
-**The habit:** replay saved turns through a new model, under the same rules production uses, and read its failures field by field before deciding it's weak.
+## 2. Open-weight providers aren't interchangeable
 
-## 2. Providers matter as much as models
+Serving the exact same open model across hosts exposed major drift: different quantizations, loose JSON mode vs. strict grammar compilation, upstream errors wrapped inside HTTP 200 replies, and Gemini rejecting nested schemas with bare `invalid argument` 400s. Meanwhile, trimming 25-60% of GLM's input prompt barely changed speed - latency tracked *output* tokens.
 
-Open weights don't make anything easier. GLM is served by several providers at the same price, and they aren't interchangeable:
+**The habit:** pin a verified provider shortlist per model and test schema edits against a tiny canary packet first.
 
-- **Not every host runs the same model.** Providers serve it at different numeric precisions, and the same prompt can behave differently depending on who answers.
-- **"Supports structured output" means different things.** Some hosts accept a JSON response format but don't enforce the schema strictly. Others enforce it as a grammar that reads patterns more literally than intended, which is where the "Q" answers came from.
-- **Errors don't always look like errors.** Some arrive inside a successful response. Gemini rejects a schema it finds too complex with a bare "invalid argument" and no detail.
-- **Routing isn't guaranteed.** The gateway spread calls across the provider pool despite a preferred order, and one shared pool started returning rate-limit errors.
-- **Latency follows output, not input.** Cutting a quarter to more than half of GLM's prompt didn't make it faster. How much it reasoned and wrote did.
+## 3. Never let a model transcribe IDs or numbers
 
-**The habit:** pin a short list of providers for each model, check each one's capabilities route by route, and try any schema change on a tiny packet before it goes near a real run.
+GPT-6 Luna started as a schema formatter: its prose was spotless, yet it truncated evidence hashes and renumbered citations - passing schema validation while citing the wrong sources. Luna now only runs where code owns IDs ([model roles](models.md)), and DeepSeek's extracted figures are rejected unless code finds the exact quote and number in the archived text.
 
-## 3. Never let a model copy IDs or numbers
+**The habit:** models choose and synthesize; deterministic code copies IDs, citations, and verified numbers.
 
-GPT-6 Luna started as a formatter: take a good answer and reshape it into our format. It copied the prose perfectly but shortened evidence IDs and renumbered references. That passed every validator and cited the wrong evidence. I retired it from that job.
+## 4. Check the evidence that reaches the model
 
-It came back for work where code keeps hold of the IDs: reading each press release into a fact table, checking whether each search answered its question, and judging the calls after the release. DeepSeek V4 follows the same rule when it pulls figures from documents: every number it returns is rejected unless its exact quote is found in the archived source.
+When a brief misses a disclosed figure, I replay the question and inspect the passages delivered to the researcher. That's how I traced a missing revenue figure to duplicate wire stories competing for space. [The retrieval trace](retrieval-and-parsing.md)
 
-**The habit:** models choose and reason; code copies references, IDs and numbers.
+**The habit:** when a fact goes missing, audit what the model actually received before tuning the search.
 
-## 4. Take inputs away to see what a model is using
+## 5. Strip inputs out to see what drives the call
 
-Every forecasting model reads the same frozen paper, so I can take inputs away and add fake news to see what each one actually listens to. On one company's brief, each number below is a model's chance that the stock goes up:
+Running the panel on one brief while removing inputs and injecting synthetic news exposed what each model actually read (values show `P(stock up)`):
 
-| Input | Jev | GLM | Gemini | Ling |
+| Input variation | Jev | GLM | Gemini | Ling |
 | --- | --- | --- | --- | --- |
-| Full research | 0.14 | 0.55 | 0.42 | 0.30 |
-| No research | 0.17–0.20 | 0.42 | 0.44 | 0.35 |
-| No research, no market data | 0.35–0.37 | 0.45 | 0.48 | 0.35 |
-| Plus a fake decisive beat | 0.92 | 0.62 | 0.74 | 0.68 |
-| Plus a fake decisive miss | 0.01 | 0.35 | 0.35 | 0.15 |
+| Full research brief | 0.14 | 0.55 | 0.42 | 0.30 |
+| Research removed | 0.17-0.20 | 0.42 | 0.44 | 0.35 |
+| Research + market data removed | 0.35-0.37 | 0.45 | 0.48 | 0.35 |
+| + synthetic beat / miss | 0.92 / 0.01 | 0.62 / 0.35 | 0.74 / 0.35 | 0.68 / 0.15 |
 
-Every model moved the right way on decisive news. But Jev barely moved when the research disappeared, and only shifted once market data went too: it was mostly reading the stock's recent slide. It was 6 of 9 at the time, and I dropped it anyway.
+Jev barely budged without research and jumped only when price history disappeared - so I cut it despite a **6 of 9** live record.
 
-**The habit:** a good record built on the wrong input won't last. Check what the answer depends on, not just whether it was right.
+**The habit:** remove one input at a time and measure how much the forecast moves.
 
-## 5. Repeat before you trust
+## 6. Repeat the original prompt alongside the edit
 
-The published call has to arrive every time, so I tested publishers by repeating calls on the same papers. In October, **Gemini completed 18 of 18** and gave the same direction on all six repeats for each of two banks. **GLM finished 16 of 18**, losing two to its output limit. Gemini became the publisher.
+I tested a prompt change on 42 saved events. The original live run got **19** stock directions right, the edited prompt got **18**, and an unchanged repeat got **22**. With only the first two scores, I could easily have blamed the edit for a difference of one call.
 
-Reading those 18 rationales showed what consistency was hiding. Gemini used the paper's claims but dropped the paper's caveats, and it read a falling share price as proof that expectations had already been lowered. It was steady because it repeated the same premises.
+**The habit:** run the original and the edit against the same saved inputs and read the explanations for the calls that changed.
 
-**The habit:** measure reliability and consistency, then read the reasons. Steady is not the same as sound.
+## 7. Step reasoning effort down before paying for max
 
-## 6. Find the lowest effort that keeps the quality
+Holding a saved research packet fixed isolated brief format vs. reasoning effort:
 
-GLM writes the research paper, and some runs were burning their whole output budget on reasoning without producing one. I held the research input fixed and tested one variable at a time.
-
-| Test on the same saved input | Time | What it showed |
+| Variant on the same saved input | Latency | Takeaway |
 | --- | --- | --- |
-| Original long format | 234 s and 207 s | Finished, but with heavy reasoning |
-| Simpler format (one cited paragraph per section) | 108 s and 86 s | About half the reasoning, same decisive content |
-| Long format with duplicated input removed | 211 s and 222 s | 19% smaller prompt, no faster |
+| Original multi-part brief (max effort) | 234 s & 207 s | Heavy chain-of-thought spend |
+| Simpler brief (one cited paragraph/section) | 108 s & 86 s | ~50% faster, kept key content |
+| Original brief, duplicate inputs trimmed (−19%) | 211 s & 222 s | Smaller prompt, zero speedup |
 
-The simpler paper helped, but a later run still hit the cap. One step below maximum reasoning, the same paper finished in about **11 seconds for $0.0045**, against **2.5 minutes and $0.025** at maximum, with the same decisive content. One of the faster papers even caught a headline that said aluminum guidance was cut when only alumina was.
+Dropping reasoning effort one notch below max cut GLM brief writing from **2.5 minutes ($0.025) to ~11 seconds ($0.0045)** with identical decisive findings, and took Haiku from 3-for-3 output-cap timeouts (~220 s) to 3-for-3 passes (21-53 s, <$0.01).
 
-Haiku showed the same pattern. At maximum effort it ran out of output room on all three test packets, after about 220 seconds each. One step down, all three finished in 21 to 53 seconds for under a cent.
+**The habit:** benchmark one reasoning step below maximum before paying for the top setting.
 
-**The habit:** higher reasoning isn't automatically better. Test one step down before paying for the top setting.
+## 8. Stop coding agents from patching the last miss
 
-## 7. Keep the coding agents from overfitting the prompts
+After misses on a restaurant chain, coding agents quietly added guest-count rules and one-way bearish cautions to shared prompts. Every rule is now audited for cross-industry generality across all three harnesses ([workflow details](multi-harness-workflow.md)).
 
-AI coding agents fix what you show them. After a run of misses on one company, the prompts had picked up rules about restaurant guest counts and same-restaurant sales, plus cautions that only ever blocked a bullish reading.
+**The habit:** fix the general method, never the last miss.
 
-I set a standing rule: every prompt rule has to hold across companies, at industry level at most. An audit stripped the company-specific rules back to general ones and made the one-sided cautions cut both ways.
+## 5-point model qualification checklist
 
-**The habit:** fix the method, not the last miss.
+1. **Cost** - can an open-weight or cheap tier run it under budget?
+2. **Contract** - does it pass strict schema checks on saved turns?
+3. **Completion** - does it finish reliably inside token and latency caps?
+4. **Sensitivity** - do input-removal probes prove it uses the brief?
+5. **Effort & noise** - what is the lowest reasoning tier that holds quality, and how wide is repeat variance?
 
-## A checklist for giving a model a job
-
-1. **Cost.** Can the job run on something cheap? Pricier models have to show what they add.
-2. **Contract.** Does it follow the reply format on saved inputs, under production rules?
-3. **Completion.** Does it finish every time, within its output limit and the deadline?
-4. **Listening.** Does its answer depend on the research, or on something easier?
-5. **Effort.** What's the lowest reasoning setting that keeps the quality?
-
-[← Back to the overview](../README.md) · [The story so far](how-it-got-here.md) · [How I picked the models](models.md) · [Grading and results](grading-and-results.md)
+[← Overview](../README.md) · [Story](how-it-got-here.md) · [Retrieval](retrieval-and-parsing.md) · [Models](models.md) · [Evals](grading-and-results.md) · [The conviction test](why-llms-hedge.md) · [3-harness workflow](multi-harness-workflow.md)

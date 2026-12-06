@@ -1,109 +1,117 @@
 # Building an AI research agent that gets graded every day
 
-My research agent investigates companies before they report earnings, writes a cited research paper, and commits to a forecast before the release. The next trading day, the system scores each call against the stock's sector and reviews the reasoning behind it.
+I built a research agent to see what it could learn about a company before earnings using public information. It chooses which questions to ask, looks for answers in filings and peer reports, and writes a cited brief. Before the company reports, several models read that same brief and record their forecasts. The next day I can go back to the evidence behind each call.
 
-It runs on public data for roughly $0.25 of model and search usage per event. That cost constraint drives [how I pick models](docs/models.md): an open-weight model does the research and writing, and several models make forecasts from the same paper so I can compare what each contributes.
+The research holds up. In a review of 45 releases, the briefs had already covered 211 of the 218 business issues that mattered afterward. The stock calls didn't: against each stock's sector, they did no better than always picking one side. That left me with a more direct question: when the agent finds a reason to disagree with analysts on quarterly revenue, does it get closer to what the company reports?
 
-The research is finding what matters. In a two-week review, the papers covered **211 of the 218 drivers identified by the post-release judge**. Where it falls short is turning those findings into good buy and sell decisions, and that's where I'm focusing the work now.
-
-**Read more** · [The story so far](docs/how-it-got-here.md) · [How I picked the models](docs/models.md) · [Grading and results in detail](docs/grading-and-results.md) · [Lessons in detail](docs/lessons.md)
+**Deep dives** · [The story so far](docs/how-it-got-here.md) · [Retrieval & parsing](docs/retrieval-and-parsing.md) · [Model selection](docs/models.md) · [Evals & results](docs/grading-and-results.md) · [The conviction test](docs/why-llms-hedge.md) · [3-harness workflow](docs/multi-harness-workflow.md) · [Lessons in detail](docs/lessons.md)
 
 ## Why earnings
 
-Trading has always interested me, and it felt like a natural place to experiment with agentic workflows. I started out building a full trading pipeline, but code decided who ran next and the models mostly filled in the blanks ([how it got here](docs/how-it-got-here.md)). Earnings gave me a bounded problem with real results, where I could build something, test it against reality, and keep refining it.
+Trading has always interested me, so my first build was a fixed pipeline of roughly ten specialist agents. It left no room to chase a clue dynamically, and whenever a paper trade lost money, I had ten sets of decisions to untangle ([why I moved the research to earnings](docs/how-it-got-here.md)).
 
-- **A deadline.** Freeze the evidence and the call before the release.
-- **A measurable outcome.** Compare the stock's next-session move with its sector.
-- **Real research.** Work out what analysts expect, what peers have already shown, and which results could change the market's view.
+Earnings gave one researcher room to investigate against an un-gameable scoreboard (all on paper):
 
-Earnings supplies the answer key. Every trade decision is on paper.
+- **Adaptive investigation** - start from prior filings, spot a peer read-through, and choose what to ask next.
+- **Hard deadline** - freeze the brief and every forecast before the company reports.
+- **Traceable answer key** - see the next day whether a miss came from an unasked question or a bad forecast.
 
 ## How it works
 
 ```mermaid
-flowchart LR
-    A["Pick today's companies"] --> B["Seed packet<br/>basic facts from the last releases"]
-    B --> LOOP
-    subgraph LOOP["↻ Agentic research loop"]
-        direction TB
-        R(["Researcher model<br/>decides what to ask"]) -- "question" --> S["Search<br/>filings, news, peers"]
-        S -- "sources" --> R
+flowchart TB
+    SP["1. Seed packet<br/>the company's last releases<br/>and analyst consensus"]
+    subgraph WF["2. Research loop: the agent decides"]
+        direction LR
+        R(["Researcher agent<br/>picks the next question<br/>or decides it's done"])
+        T["Retrieval tools<br/>SEC filings, archive, web<br/>quote-checked passages"]
+        R -- "question" --> T
+        T -- "cited passages" --> R
     end
-    LOOP -- "research complete" --> P["Research paper<br/>written up from the findings"]
-    P --> F["Forecast panel<br/>each model makes its call"]
-    F --> N["Next trading day<br/>scored and judged"]
-    style LOOP stroke:#dddddd,stroke-width:1px,fill:none
+    subgraph OUT[" "]
+        direction LR
+        B["3. Cited brief<br/>written up and frozen<br/>before the release"]
+        F["4. Forecast panel<br/>each model reads the<br/>same brief and calls it"]
+        J["5. Next trading day<br/>scored against the sector<br/>judge checks the reasons"]
+        B --> F --> J
+    end
+    SP --> WF
+    WF -- "done, or out of budget" --> OUT
+    classDef step fill:#f6f8fa,stroke:#8c959f,color:#1f2328
+    classDef agent fill:#ddf4ff,stroke:#54aeff,color:#0a3069
+    class SP,T,B,F,J step
+    class R agent
+    style WF fill:#fff8c5,stroke:#d4a72c,stroke-width:1px,color:#3b2300
+    style OUT fill:none,stroke:none
 ```
 
-Each run follows the same sequence.
+Once the researcher finishes, a fresh model call turns its findings into a cited brief. Every forecaster sees the same evidence and unresolved questions. Because the researcher may make several calls per company, I use an open-weight model for the investigation and write-up. Model and search usage together costs roughly $0.25 per event. [How I picked the models](docs/models.md)
 
-1. **Pick the companies.** Find upcoming earnings reports on the calendar.
-2. **Build the seed packet.** GPT-6 Luna reads the latest releases into a fact table. Add prices, analyst expectations and past reactions to give the researcher its starting point.
-3. **Investigate.** GLM 5.3 Flash chooses questions, reads the retrieved evidence and decides what to ask next. The system bounds the questions, time and spend.
-4. **Write the paper.** A fresh GLM call pulls the frozen findings into a cited paper covering the drivers, expectations, peer evidence, possible surprises and remaining gaps.
-5. **Make the calls.** The forecasting models read the same paper and each split a hypothetical $100 between the stock and its sector ETF. GLM makes the published call; the [model page](docs/models.md) covers how each one earned its job.
-6. **Score and judge.** Measure performance against the sector. GPT-6 Luna reviews the release and subsequent coverage, then assesses the paper and each forecast against the drivers it identifies.
+One of the hardest parts was getting the right passage in front of the researcher. A search found a company's revenue figure, but duplicate releases filled the available space before the figure reached the model. [How I traced the missing evidence](docs/retrieval-and-parsing.md)
 
-### Dissecting one real event — Cisco, November 12
+| The model decides | Code enforces |
+| --- | --- |
+| Which question to ask next and when to stop | Hard caps on turns, wall-clock time, and spend |
+| Which figures to pull from a source | Exact-quote check: passage and number must exist in the archived source |
+| What the findings imply for the forecast | Pre-release cutoff freeze, saved audit trail, and next-day scoring |
 
-A completed run from November 12, 2026 shows what this produces.
+### Inside one run - Cisco, November 12, 2026
 
-- **Research.** Four turns and five questions, with Arista, Microsoft and Micron as peers. The deciding questions: AI infrastructure orders against Cisco's $7.5B fiscal 2027 target, and memory costs against the 65–66% gross-margin guide.
-- **Paper.** It set those bars and cited last quarter's 35% product-order growth as support for a revenue beat.
-- **Call.** At 11:23 PT, GLM published UP, a gain of 0–2%. Its own summary: *"a relief rally, not a re-rating."*
-- **Release.** At 1:06 PT Cisco cleared every bar the call named: revenue of $18.5B against the top of the consensus range, a raised outlook, and the AI target lifted from $7.5B to $9B.
-- **Grade.** The stock fell 6.2% against a 2.3% fall for its sector ETF. The call missed.
+1. **Seed prep (automatic).** Code pulled Cisco's prior SEC releases and consensus - surfacing last quarter's 35% product-order jump, a $7.5B AI order target, and a 65-66% margin guide before the agent ran a single search.
+2. **Investigation (4 turns, 5 questions, 7 searches).** Spotting two tensions in that table - *AI order pace* and *memory costs vs. margins* - the researcher checked Micron on memory pricing, Arista and Microsoft on cloud demand, and analyst previews.
+3. **Cited brief.** Synthesis leaned on that prior 35% order jump to support a revenue beat, without asking whether early customer buying made total orders tough to repeat.
+4. **Frozen calls (11:23 a.m. PT).** From the same brief, GLM called Cisco up 0-2%; Gemini called it down expecting a flat outlook.
+5. **Release and outcome.** At 1:06 p.m. PT Cisco reported $18.5B in revenue, raised its outlook, and lifted the AI target to $9B. Over the next trading session, the stock fell 6.2% while its sector fell 2.3%.
 
-**Why this run is worth showing**
-
-- **The review exposed a specific blind spot.** Coverage pointed to product-order growth slowing from 35% to 21%. The research had followed guided metrics and never asked about total order growth. That's the next change: questions about the numbers a company doesn't guide.
-- **The reasoning gets checked too.** Gemini called DOWN because it expected an unchanged outlook. Cisco raised it. The judge caught that mismatch, so I could see how a correct call rested on a failed premise.
+**What the trace caught:**
+- **An unasked question** - coverage zeroed in on total order growth slowing from 35% to 21%; the agent tracked guided AI orders and never tested total order durability.
+- **Right call, false premise.** Gemini got the direction right. Its reason was that Cisco would hold its outlook steady. The release let me check that premise directly.
 
 ## One agent across industries
 
-There are no industry templates or sector playbooks. The same prompts and the same loop handle a chipmaker, a bank and an aluminum producer. For each company the agent starts from a small seed packet and works out what matters this quarter from the evidence it finds.
+Across 355 large companies, the exact same prompts run with zero sector templates - the questions shift with the evidence:
 
-The questions change with the business.
-
-| Company | What the agent decided mattered |
+| Company | What the agent investigated |
 | --- | --- |
-| Cisco (networking) | AI infrastructure orders against the $7.5B target; memory costs against the gross-margin guide |
-| JPMorgan (bank) | Net interest income and expenses against the full-year guide |
-| Alcoa (aluminum) | Realized metal prices, the alumina segment's losses, and which earnings basis consensus was quoted on |
-| Applied Materials (chip equipment) | Semiconductor systems revenue and next quarter's guide against consensus |
+| Cisco | AI orders against the $7.5B target and memory-cost pressure on margins |
+| JPMorgan | Net interest income and expenses against full-year guidance |
+| Alcoa | Realized metal prices, alumina losses, and consensus accounting basis |
+| Applied Materials | Semiconductor equipment revenue and next-quarter guidance bar |
 
-The roster now covers 355 large companies, all on the same prompts. Keeping it that general takes discipline, which is one of the [lessons](#what-i-learned) below.
+## How I evaluate it and where it stands
 
-## Where it stands
+I save every input as well as every output, so I can rerun an event, remove an input to see what a forecast depends on, or repeat a prompt to measure noise. After each live run, a judge model reads the release and the coverage that followed, then checks the brief and every forecast against what happened.
 
-**The research is finding what matters.** In the November 8 review of 45 scored events, the papers had already covered 211 of the 218 drivers the judge identified after the release.
+### What those checks found
 
-**Turning those findings into good portfolio decisions is the gap.** The buy and sell calls (all on paper, so a sell is hypothetical) don't yet beat a simple baseline. Against the sector, the best model is right 53% of the time, while calling every stock a winner would have been right 59% of the time.
+**1. The stock calls did no better than picking a side.** Each call is graded on whether the stock beat its sector ETF over the next session:
 
-| | Right against the sector, as of November 15, 2026 |
-| --- | --- |
-| GLM 5.3 Flash (publishes the call) | 47 of 88 (53%) |
-| Claude Haiku 5.5 | 43 of 83 (52%) |
-| Gemini 3.8 Flash | 44 of 92 (48%) |
-| Always "beats its sector" | 54 of 92 (59%) |
+| Strategy (through Nov 25, 2026) | Correct against sector |
+| --- | ---: |
+| Agent's published call | 56 of 118 (47%) |
+| Always say "beats its sector" | 67 of 118 (57%) |
+| Always say "lags its sector" | 51 of 118 (43%) |
 
-So the work now is the decision step, not the research: weighing what's already priced in, who holds the stock, and which result would change their view, the way a portfolio manager would.
+**2. The research put the right issues on the page.** In a November 8 review of 45 events, the judge named 218 business drivers in hindsight. Before earnings, the briefs had already flagged **167** as decisive, mentioned **44** more, and missed only **7**. That measures coverage: the agent rarely got blindsided, though a brief can flag rising costs and still misjudge how much they hit margins.
 
-**[How the judge works, how to read the scoreboard, and what I'm changing next →](docs/grading-and-results.md)**
+**3. Seeing the release didn't fix the stock call.** In a separate replay I gave GLM the actual earnings releases for 21 past events and asked whether each stock would rise or fall. It got **7 right**, down from **11** before it saw the releases, calling 17 rises when only nine stocks rose. Asking the models for a [conviction score](docs/why-llms-hedge.md) didn't separate winners from losers either.
 
-## What I learned
+The research reads the business well; the next-day stock move often turns on what comes after the release, like the earnings call. So my next test keeps the researcher and changes the target to quarterly revenue. I'll freeze the agent's estimate and the simple benchmarks before earnings, then compare how far each lands from the reported figure. [How the forecasts are graded](docs/grading-and-results.md)
 
-- **Pick a question with an answer before you pick an architecture.** My first multi-agent desk was well built and almost impossible to evaluate.
-- **Give the agent room to decide and limits to work within.** Questions stay adaptive while time, spend and state have firm boundaries.
-- **Going from one model to several is harder than it looks.** The prompt had quietly become tuned to the first model's habits. A cheaper model looked weak until its failures turned out to be ours. More in [how I picked the models](docs/models.md).
-- **Open weights don't make it easier, and the provider matters.** The same open model behaves differently depending on who serves it: strict structured output, supported response formats, error handling and latency all vary. Picking and pinning the provider mattered as much as picking the model.
-- **Test the evidence that reaches the model.** A successful search can still lose the answer during selection or formatting.
-- **Grade the reasons as well as the result.** Cisco showed a right call can rest on a wrong premise.
-- **Keep the coding agents from overfitting the prompts.** AI coding agents will happily patch a prompt to fix the last miss. I required every rule to hold across companies, at industry level at most, and had company-specific fixes stripped out when they crept in.
-- **Cut what isn't paying.** The biggest improvement came from removing machinery, not adding it.
+## Operating it solo
 
-**[The tests and numbers behind these lessons →](docs/lessons.md)**
+I built and run the project on entry-level AI coding plans and one small Linux VM ([how the multi-harness and off-laptop workflow runs](docs/multi-harness-workflow.md)):
+
+- **Three coding harnesses, one repo ledger.** When quota caps hit mid-task, **Claude**, **OpenAI (Codex)**, and **Gemini** hand off seamlessly via an append-only ledger (reading only the rules header and recent tail) and cross-critique each other's plans.
+- **Write locally, execute off-laptop.** Unattended daily `systemd` runs and slow 21- or 42-event replays run detached in isolated snapshots on the remote VM, so I can shut my laptop and come back to saved receipts.
+
+Five habits that stuck ([test tables and numbers in lessons](docs/lessons.md)):
+- **Audit the delivered prompt, not search hits** - deduplication beat fancier retrieval.
+- **Pin open-weight providers** - precision, schema enforcement, and silent HTTP 200 errors vary by host.
+- **Rerun the original beside every edit** - on 42 saved events an unchanged rerun scored 22 against the live run's 19, a bigger swing than the edit I was testing (18).
+- **Grade premises, not just outcomes** - catch lucky calls and models leaning on the price trend instead of the research.
+- **Keep coding agents from patching the last miss** - every prompt rule must hold across industries.
 
 ---
 
-<sub>Paper only; no real money traded. No production code, prompts or credentials in this repo. Not financial advice. Contact: [GitHub](https://github.com/rohan322)</sub>
+<sub>Paper only; no real money traded. No production code, prompts, or credentials in this repo. Not financial advice. Contact: [GitHub](https://github.com/rohan322)</sub>
