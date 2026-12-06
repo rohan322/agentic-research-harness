@@ -24,19 +24,19 @@ Earnings gave me what the desk lacked:
 
 ```mermaid
 flowchart TB
-    SP["1. Seed packet<br/>the company's last releases<br/>and analyst consensus"]
+    SP["1. Seed packet<br/>last results<br/>analyst consensus"]
     subgraph WF["2. Research loop: the agent decides"]
         direction LR
-        R(["Researcher agent<br/>picks the next question<br/>or decides it's done"])
-        T["Retrieval tools<br/>SEC filings, archive, web<br/>quote-checked passages"]
+        R(["Researcher<br/>picks the next<br/>question or stops"])
+        T["Retrieval tools<br/>filings, archive, web<br/>quote-checked"]
         R -- "question" --> T
         T -- "cited passages" --> R
     end
     subgraph OUT[" "]
         direction LR
-        B["3. Cited brief<br/>written up and frozen<br/>before the release"]
-        F["4. Forecast panel<br/>each model reads the<br/>same brief and calls it"]
-        J["5. Next trading day<br/>scored against the sector<br/>judge checks the reasons"]
+        B["3. Cited brief<br/>frozen before<br/>the release"]
+        F["4. Forecast panel<br/>each model reads<br/>the same brief"]
+        J["5. Next trading day<br/>scored vs sector<br/>judge checks why"]
         B --> F --> J
     end
     SP --> WF
