@@ -25,10 +25,10 @@ Earnings gave me what the desk lacked:
 ```mermaid
 flowchart TB
     SP["1. Seed packet<br/>last results<br/>analyst consensus"]
-    subgraph WF["2. Research loop: the agent decides"]
+    subgraph WF["2. Research loop"]
         direction LR
         R(["Researcher<br/>picks the next<br/>question or stops"])
-        T["Retrieval tools<br/>filings, archive, web<br/>quote-checked"]
+        T["Search<br/>filings, archive,<br/>the web"]
         R -- "question" --> T
         T -- "cited passages" --> R
     end
@@ -40,7 +40,7 @@ flowchart TB
         B --> F --> J
     end
     SP --> WF
-    WF -- "done, or out of budget" --> OUT
+    WF -- "done" --> OUT
     classDef step fill:#f6f8fa,stroke:#8c959f,color:#1f2328
     classDef agent fill:#ddf4ff,stroke:#54aeff,color:#0a3069
     class SP,T,B,F,J step
